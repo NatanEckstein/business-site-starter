@@ -1,0 +1,240 @@
+name: Content
+
+# Load this site's content from code (src/site/content) into the preview or
+# production databases: `npm run content` with that environment's own secrets.
+# Nothing to download, no secret to copy. Start with "check": it writes
+# nothing and reports what each mode would do, with a plan id. Then run the
+# mode you want; with force, give the plan id from the check. Every write run
+# reports a run id, which "undo" takes. See docs/CONTENT-FROM-CODE.md.
+#
+# A deployment never runs this by itself: content changes only when someone
+# starts it here (or runs npm run content).
+#
+# The database secrets come from one of two places (the first job decides,
+# seeing only whether a name is set):
+#   • repository secrets named for the environment — PREVIEW_CONTENT_DB_URL,
+#     PRODUCTION_CONTENT_DB_URL and the rest: every GitHub plan, private
+#     repositories included;
+#   • a GitHub environment named `preview` or `production`, with the same names
+#     without the prefix: public repositories, or GitHub Pro / Team.
+# Production runs from main only, and every write to it needs confirm=production.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'preview or production'
+        required: true
+        default: preview
+        type: choice
+        options: [preview, production]
+      action:
+        description: 'check (writes nothing) · add (missing only) · update (+ unprotected changes) · replace (+ remove what code dropped) · undo (a run)'
+        required: true
+        default: check
+        type: choice
+        options: [check, add, update, replace, undo]
+      force:
+        description: 'Also overwrite, remove or recreate what was changed in the admin (needs the plan id from a check)'
+        required: false
+        default: false
+        type: boolean
+      only:
+        description: 'Scope (empty = everything in code): e.g. service · page/about · settings.navigation · entries'
+        required: false
+        default: ''
+      publish:
+        description: 'auto (preview: publish; production: publish until launch, then draft) · publish · draft'
+        required: false
+        default: auto
+        type: choice
+        options: [auto, publish, draft]
+      id:
+        description: 'Plan id from a check (required with force), or the run id to undo (or: last)'
+        required: false
+        default: ''
+      confirm:
+        description: 'For any write to production: type production'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One database change at a time per environment: this workflow and the
+# Database (bootstrap) workflow share the group.
+concurrency:
+  group: ${{ inputs.environment }}-database
+  cancel-in-progress: false
+
+jobs:
+  route:
+    name: Checks, and where the secrets are
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      source: ${{ steps.source.outputs.source }}
+    steps:
+      - name: Guard
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          ACTION: ${{ inputs.action }}
+          FORCE: ${{ inputs.force }}
+          ONLY: ${{ inputs.only }}
+          ID: ${{ inputs.id }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          # Mistake guards, not a security boundary: this file comes from the
+          # branch the run was started on. With repository secrets, anyone who
+          # can push a branch can read them; a GitHub environment limited to
+          # main (Settings → Environments → production → Deployment branches)
+          # is what keeps other branches away, see docs/DEPLOY.md.
+          if [ "$ENVIRONMENT" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production content is loaded from main only (this run: $GITHUB_REF)."; exit 1
+          fi
+          if [ "$ENVIRONMENT" = "preview" ] && [ "$GITHUB_REF" != "refs/heads/preview" ]; then
+            echo "::notice::Content from $GITHUB_REF_NAME. The preview site runs the code of the preview branch; content that needs code not deployed there yet may not show."
+          fi
+          if [ "$ACTION" != "check" ] && [ "$ENVIRONMENT" = "production" ] && [ "$CONFIRM" != "production" ]; then
+            echo "::error::Writing to production: type production in 'confirm'. To see the changes without writing, run check."; exit 1
+          fi
+          if [ "$FORCE" = "true" ] && [ "$ACTION" != "check" ] && [ "$ACTION" != "undo" ] && [ -z "$ID" ]; then
+            echo "::error::force needs the plan id from a check: run check, read the report, then run again with its plan id in 'id'."; exit 1
+          fi
+          if [ "$ACTION" = "undo" ] && [ -z "$ID" ]; then
+            echo "::error::undo needs the run id from the report of the run to undo (or: last)."; exit 1
+          fi
+          # 'only' and 'id' are optional: empty means everything in code, and no
+          # id where the action needs none (above). A value is checked whole,
+          # with bash's =~ rather than grep: grep finds no line in an empty
+          # value, and passes a value of several lines if any one line matches.
+          only_chars='^[a-z0-9.,/ _-]+$'
+          id_chars='^[a-z0-9_]+$'
+          if [ -n "$ONLY" ] && ! [[ "$ONLY" =~ $only_chars ]]; then echo "::error::'only' may hold content type names, type/slug, settings.<group> and commas."; exit 1; fi
+          if [ -n "$ID" ] && ! [[ "$ID" =~ $id_chars ]]; then echo "::error::'id' is a plan id or a run id (letters, digits, _)."; exit 1; fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Where the secrets are
+        id: source
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          # Whether each name is set, never its value.
+          PRODUCTION_SET: ${{ secrets.PRODUCTION_CONTENT_DB_URL != '' }}
+          PREVIEW_SET: ${{ secrets.PREVIEW_CONTENT_DB_URL != '' }}
+        run: bash .github/scripts/secrets-source.sh
+
+  # Two jobs that differ only in where the secrets come from: a job that names
+  # a GitHub environment is not run at all where the plan has none.
+  content:
+    name: Content (repository secrets)
+    needs: route
+    if: needs.route.outputs.source == 'repository'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No npm cache: nothing restored from a cache runs where the database
+      # tokens are.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - name: Content
+        env:
+          APP_ENV: ${{ inputs.environment }}
+          BOOTSTRAP_REMOTE_ONLY: 'true'
+          SECRETS_SOURCE: repository
+          # Only the chosen environment's names: a production run never falls
+          # back to the preview's secrets, or the reverse.
+          CONTENT_DB_URL: ${{ inputs.environment == 'production' && secrets.PRODUCTION_CONTENT_DB_URL || inputs.environment == 'preview' && secrets.PREVIEW_CONTENT_DB_URL || '' }}
+          CONTENT_DB_WRITE_TOKEN: ${{ inputs.environment == 'production' && secrets.PRODUCTION_CONTENT_DB_WRITE_TOKEN || inputs.environment == 'preview' && secrets.PREVIEW_CONTENT_DB_WRITE_TOKEN || '' }}
+          ADMIN_DB_URL: ${{ inputs.environment == 'production' && secrets.PRODUCTION_ADMIN_DB_URL || inputs.environment == 'preview' && secrets.PREVIEW_ADMIN_DB_URL || '' }}
+          ADMIN_DB_AUTH_TOKEN: ${{ inputs.environment == 'production' && secrets.PRODUCTION_ADMIN_DB_AUTH_TOKEN || inputs.environment == 'preview' && secrets.PREVIEW_ADMIN_DB_AUTH_TOKEN || '' }}
+          # Only needed when the content in code has files to upload.
+          S3_ENDPOINT: ${{ inputs.environment == 'production' && secrets.PRODUCTION_S3_ENDPOINT || inputs.environment == 'preview' && secrets.PREVIEW_S3_ENDPOINT || '' }}
+          S3_REGION: ${{ inputs.environment == 'production' && secrets.PRODUCTION_S3_REGION || inputs.environment == 'preview' && secrets.PREVIEW_S3_REGION || '' }}
+          S3_ACCESS_KEY_ID: ${{ inputs.environment == 'production' && secrets.PRODUCTION_S3_ACCESS_KEY_ID || inputs.environment == 'preview' && secrets.PREVIEW_S3_ACCESS_KEY_ID || '' }}
+          S3_SECRET_ACCESS_KEY: ${{ inputs.environment == 'production' && secrets.PRODUCTION_S3_SECRET_ACCESS_KEY || inputs.environment == 'preview' && secrets.PREVIEW_S3_SECRET_ACCESS_KEY || '' }}
+          S3_PUBLIC_BUCKET: ${{ inputs.environment == 'production' && secrets.PRODUCTION_S3_PUBLIC_BUCKET || inputs.environment == 'preview' && secrets.PREVIEW_S3_PUBLIC_BUCKET || '' }}
+          S3_PUBLIC_BASE_URL: ${{ inputs.environment == 'production' && secrets.PRODUCTION_S3_PUBLIC_BASE_URL || inputs.environment == 'preview' && secrets.PREVIEW_S3_PUBLIC_BASE_URL || '' }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          ACTION: ${{ inputs.action }}
+          FORCE: ${{ inputs.force }}
+          ONLY: ${{ inputs.only }}
+          PUBLISH: ${{ inputs.publish }}
+          ID: ${{ inputs.id }}
+          CONTENT_CONFIRM: ${{ inputs.confirm }}
+        run: bash .github/scripts/content.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: content-report-${{ inputs.environment }}-${{ inputs.action }}
+          path: content-report.json
+          retention-days: 30
+          if-no-files-found: ignore
+
+  content-in-environment:
+    name: Content (GitHub environment)
+    needs: route
+    if: needs.route.outputs.source == 'environment'
+    runs-on: ubuntu-latest
+    # The environment's secrets: CONTENT_DB_URL, CONTENT_DB_WRITE_TOKEN,
+    # ADMIN_DB_URL, ADMIN_DB_AUTH_TOKEN, and for files the S3_* values.
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No npm cache: nothing restored from a cache runs where the database
+      # tokens are.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - run: npm ci
+
+      - name: Content
+        env:
+          APP_ENV: ${{ inputs.environment }}
+          BOOTSTRAP_REMOTE_ONLY: 'true'
+          SECRETS_SOURCE: environment
+          CONTENT_DB_URL: ${{ secrets.CONTENT_DB_URL }}
+          CONTENT_DB_WRITE_TOKEN: ${{ secrets.CONTENT_DB_WRITE_TOKEN }}
+          ADMIN_DB_URL: ${{ secrets.ADMIN_DB_URL }}
+          ADMIN_DB_AUTH_TOKEN: ${{ secrets.ADMIN_DB_AUTH_TOKEN }}
+          # Only needed when the content in code has files to upload.
+          S3_ENDPOINT: ${{ secrets.S3_ENDPOINT }}
+          S3_REGION: ${{ secrets.S3_REGION }}
+          S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S3_PUBLIC_BUCKET: ${{ secrets.S3_PUBLIC_BUCKET }}
+          S3_PUBLIC_BASE_URL: ${{ secrets.S3_PUBLIC_BASE_URL }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          ACTION: ${{ inputs.action }}
+          FORCE: ${{ inputs.force }}
+          ONLY: ${{ inputs.only }}
+          PUBLISH: ${{ inputs.publish }}
+          ID: ${{ inputs.id }}
+          CONTENT_CONFIRM: ${{ inputs.confirm }}
+        run: bash .github/scripts/content.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: content-report-${{ inputs.environment }}-${{ inputs.action }}
+          path: content-report.json
+          retention-days: 30
+          if-no-files-found: ignore

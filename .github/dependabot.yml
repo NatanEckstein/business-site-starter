@@ -1,0 +1,82 @@
+# What Dependabot proposes, and when. Every update is a pull request that runs
+# the full CI. Routine ones merge themselves only after CI passes; everything
+# else waits for a person. The routine, what merges by itself and why, and the
+# GitHub settings this relies on: docs/DEPENDENCIES.md.
+#
+# Security updates are switched on in the repository's security settings
+# ("Dependabot security updates"), not here. They open as soon as an advisory
+# has a fixed release, without the cool-down below, and never merge by
+# themselves.
+#
+# Routine version bumps wait a week after release, so a hijacked release has
+# time to be noticed and pulled before it reaches a pull request.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      # Minor and patch updates arrive as one pull request for what the site
+      # runs (a person reviews it) and one for development tools (it merges
+      # itself once CI passes; the rules are in
+      # .github/scripts/dependabot-automerge.ts). A major version gets its own
+      # pull request: it may need code changes, and it must not hold the safe
+      # updates back.
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+      # Security fixes released together arrive together, one pull request for
+      # what the site runs and one for development tools. A fix that needs a
+      # major version still gets its own.
+      security-production:
+        applies-to: security-updates
+        dependency-type: production
+        update-types: [minor, patch]
+      security-development:
+        applies-to: security-updates
+        dependency-type: development
+        update-types: [minor, patch]
+    # Majors that cannot be taken yet. Each has a condition for removing it in
+    # docs/DEPENDENCIES.md ("Current exceptions"); `npm outdated` still lists
+    # them.
+    ignore:
+      # The Node type definitions follow the oldest Node the site supports
+      # (`engines` in package.json), not the newest release. They move by hand,
+      # together with that.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # typescript-eslint supports typescript <6.1.0, and TypeScript 7 (the
+      # native compiler) drops the JavaScript API a test parses source with.
+      - dependency-name: typescript
+        versions: ['>=7.0.0']
+      # ESLint 10 is outside the supported range of the plugins
+      # eslint-config-next brings (jsx-a11y, react, import).
+      - dependency-name: eslint
+        versions: ['>=10.0.0']
+      # Tailwind 4 is a migration (CSS-first configuration, a newer browser
+      # baseline), not a version bump.
+      - dependency-name: tailwindcss
+        versions: ['>=4.0.0']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # One pull request for every action's minor and patch updates (it merges
+      # itself once CI passes, for GitHub's own actions/*), one for majors.
+      github-actions:
+        patterns: ['*']
+        update-types: [minor, patch]
+      github-actions-major:
+        patterns: ['*']
+        update-types: [major]

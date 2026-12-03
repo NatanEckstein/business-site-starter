@@ -1,0 +1,175 @@
+@import './fonts.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Base layer. RTL is the default writing direction: the document sets
+ * dir="rtl", every utility used across the site is logical (ps/pe/ms/me,
+ * start/end, text-start/text-end), and the few physical exceptions below are
+ * deliberate and documented.
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+    /* The focus ring's colour and width; high contrast thickens it (`@core/a11y/a11y.css`). */
+    --focus-color: var(--c-brand-600);
+    --focus-width: 2px;
+  }
+
+  * {
+    border-color: rgb(var(--c-line));
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    /* Keyboard focus and in-page links stop clear of the sticky header and of
+       the floating buttons, instead of landing underneath them (WCAG 2.4.11). */
+    scroll-padding-block: 5rem;
+  }
+
+  body {
+    background-color: rgb(var(--c-surface));
+    color: rgb(var(--c-ink));
+    overflow-wrap: break-word;
+    font-family: var(--font-body);
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1.15;
+    /* Hebrew headlines read tighter than Latin ones at the same tracking. */
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+
+  p, li {
+    text-wrap: pretty;
+  }
+
+  /*
+   * Latin words, numbers, phone numbers and e-mail addresses embedded in
+   * Hebrew text. `unicode-bidi: plaintext` on these keeps the bidi algorithm
+   * from dragging trailing punctuation to the wrong side.
+   */
+  [lang='en'], .ltr-inline {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .bidi-plain {
+    unicode-bidi: plaintext;
+  }
+
+  /* Numerals stay LTR even inside an RTL paragraph. */
+  .num {
+    direction: ltr;
+    unicode-bidi: embed;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * The focus ring is an outline, not a box-shadow: a `shadow-*` utility on a
+   * button would otherwise replace it (the base layer loses to utilities), and
+   * forced-colours modes remove box-shadows altogether. The 2px surface-coloured
+   * shadow only fills the gap between element and ring, so the ring reads on
+   * dark and light backgrounds alike; when a utility replaces it, the outline
+   * is still there.
+   */
+  :focus-visible {
+    outline: var(--focus-width) solid rgb(var(--focus-color));
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px rgb(var(--c-surface));
+    border-radius: var(--radius-sm);
+  }
+
+  ::selection {
+    background-color: rgb(var(--c-brand-600) / 0.16);
+  }
+
+  /* Honour the visitor's motion preference — never animate through it. A
+     delayed entrance would otherwise keep its content invisible for the delay.
+     The toolbar's "stop animations" switch applies the same rules
+     (`@core/a11y/a11y.css`). */
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0s !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Long-form content rendered from Markdown (posts, legal pages). */
+  .prose-site {
+    max-width: var(--measure-prose);
+    line-height: 1.75;
+    color: rgb(var(--c-ink-soft));
+  }
+  .prose-site > * + * { margin-block-start: 1.1em; }
+  .prose-site h2 {
+    margin-block-start: 2.2em;
+    font-size: 1.6rem;
+    color: rgb(var(--c-ink));
+  }
+  .prose-site h3 {
+    margin-block-start: 1.8em;
+    font-size: 1.25rem;
+    color: rgb(var(--c-ink));
+  }
+  .prose-site a {
+    color: rgb(var(--c-brand-700));
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .prose-site ul, .prose-site ol { padding-inline-start: 1.4em; }
+  .prose-site ul { list-style: disc; }
+  .prose-site ol { list-style: decimal; }
+  .prose-site li + li { margin-block-start: 0.4em; }
+  .prose-site blockquote {
+    border-inline-start: 3px solid rgb(var(--c-brand-300));
+    padding-inline-start: 1.1em;
+    color: rgb(var(--c-ink));
+    font-style: normal;
+  }
+  .prose-site code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: rgb(var(--c-surface-sunken));
+    padding: 0.15em 0.35em;
+    border-radius: var(--radius-sm);
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+  }
+  .prose-site pre {
+    direction: ltr;
+    text-align: left;
+    overflow-x: auto;
+    background: rgb(var(--c-surface-sunken));
+    padding: 1rem;
+    border-radius: var(--radius-md);
+  }
+  .prose-site table { width: 100%; border-collapse: collapse; }
+  .prose-site th, .prose-site td {
+    border: 1px solid rgb(var(--c-line));
+    padding: 0.5rem 0.75rem;
+    text-align: start;
+  }
+  .prose-site img { border-radius: var(--radius-md); }
+}

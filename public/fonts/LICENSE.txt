@@ -1,0 +1,93 @@
+Fonts bundled in this directory
+===============================
+
+Every font file here is a subset of an upstream release licensed under the
+SIL Open Font License, Version 1.1. The complete licence of each family,
+with its copyright notice exactly as published upstream, is in the OFL-*.txt
+file named below. Those files are unmodified copies of the upstream OFL.txt;
+do not edit them. The licence text in them governs; this index only records
+which file belongs to which release.
+
+The site serves this directory as /fonts/, so the licences travel with the
+fonts to every visitor who receives them.
+
+
+Heebo — Version 3.100
+  Licence:    OFL-Heebo.txt
+  Copyright:  Copyright 2014 The Heebo Project Authors
+              (https://github.com/OdedEzer/heebo)
+  Reserved Font Names: none
+  Upstream:   https://github.com/OdedEzer/heebo
+              commit 76c7d538568d3e6d7f052a12c5675c84430df25f,
+              fonts/variable/Heebo[wght].ttf and OFL.txt
+              (the release Google Fonts distributes as ofl/heebo)
+  Files:      heebo-hebrew.woff2   variable, weight 100–900, Hebrew subset
+              heebo-latin.woff2    variable, weight 100–900, Latin subset
+              heebo-700.ttf        static, weight 700, Hebrew and Latin subset
+                                   (share images)
+
+
+Assistant — Version 3.000
+  Licence:    OFL-Assistant.txt
+  Copyright:  Copyright 2020 The Assistant Project Authors
+              (https://github.com/hafontia/Assistant).
+              Copyright 2010 The Source Sans Pro Authors
+              (https://github.com/adobe-fonts/source-sans-pro),
+              with Reserved Font Name 'Source'.
+  Reserved Font Names: 'Source'
+  Upstream:   https://github.com/TypeNetwork/Assistant
+              commit 2b5ffdccb0216ccbdbdc8a623f3b935fc5b5e04a,
+              fonts/variable/Assistant[wght].ttf and OFL.txt
+              (the release Google Fonts distributes as ofl/assistant)
+  Files:      assistant-hebrew.woff2   variable, weight 200–800, Hebrew subset
+              assistant-latin.woff2    variable, weight 200–800, Latin subset
+
+  The OFL.txt on the master branch of hafontia/Assistant carries an older
+  copyright line that does not match these font files. The one used here is
+  the one the fonts themselves embed.
+
+
+Vazirmatn — Version 33.003
+  Licence:    OFL-Vazirmatn.txt
+  Copyright:  Copyright 2015 The Vazirmatn Project Authors
+              (https://github.com/rastikerdar/vazirmatn)
+  Reserved Font Names: none
+  Upstream:   https://github.com/rastikerdar/vazirmatn
+              tag v33.003 (commit 83629f877e8f084cc07b47030b5d3a0ff06c76ec),
+              fonts/ttf/Vazirmatn-Bold.ttf and OFL.txt
+  Files:      vazirmatn-700.ttf    static, weight 700, the upstream file
+                                   unmodified, only renamed (share images:
+                                   Arabic)
+
+
+Using these files under the licence
+-----------------------------------
+- They may be bundled with, and served by, this website. They may not be
+  sold by themselves.
+- Each subset is a Modified Version in the licence's terms. None of them
+  uses a Reserved Font Name. A font derived from Assistant must not carry
+  "Source" in its name. vazirmatn-700.ttf is not a subset: it is the
+  upstream file, unmodified.
+- Replacing or adding a font means adding its own upstream licence file
+  here, unmodified, and an entry in this index.
+  tests/font-licences.test.ts fails until both are in place.
+
+
+How this was checked (2026-11-18)
+---------------------------------
+- The copyright (name ID 0) and version (name ID 5) embedded in every font
+  file match its licence file and the version above. The test re-checks this
+  on every run.
+- In the four .woff2 subsets, every character's outline, advance width and
+  weight variation is identical to the upstream Heebo[wght].ttf and
+  Assistant[wght].ttf at the commits above. heebo-700.ttf matches
+  Heebo[wght].ttf fixed at weight 700, and carries every Hebrew character
+  that release has.
+- vazirmatn-700.ttf is byte-for-byte fonts/ttf/Vazirmatn-Bold.ttf at tag
+  v33.003 (sha256 f635fdbea28f265de395ba83b4b1570dcf2f58d13c65469e61903b1c2d2ae723).
+- OFL-Heebo.txt, OFL-Assistant.txt and OFL-Vazirmatn.txt are byte-for-byte
+  the OFL.txt of those commits, and the same as the OFL.txt Google Fonts
+  publishes for each family:
+    OFL-Heebo.txt      sha256 866747cbccae229433e946b90fcfc457b81c33ac89e593855770851354f9e6c3
+    OFL-Assistant.txt  sha256 7eaf6282cfab122b99ffd62a122fc27b6c3c8f2c65b56ff9b3a25badbc64887d
+    OFL-Vazirmatn.txt  sha256 17e355067c8284f47743a1ee3b1ef7ff684ff0601eda357f9353b10b3016ab31

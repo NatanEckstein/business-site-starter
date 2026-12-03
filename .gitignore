@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+.data/
+# Every environment file Next reads (.env, .env.local, .env.production, …);
+# only the documented template is tracked.
+.env*
+!.env.example
+.vercel/
+*.log
+.DS_Store
+coverage/
+test-results/
+playwright-report/
+a11y-report/
+a11y-review/
+tsconfig.tsbuildinfo
+next-env.d.ts
+export-output/

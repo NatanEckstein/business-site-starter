@@ -1,0 +1,261 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Run by hand from the Actions tab — for example before hand-over, with
+  # every address of every template scanned instead of a few chosen samples.
+  workflow_dispatch:
+    inputs:
+      full_scan:
+        description: Scan every page of every template (slower)
+        type: boolean
+        default: false
+
+# The token every job gets reads the repository and nothing else: a
+# compromised dependency's install script must not be able to write to
+# GitHub. The one exception is the last job, which installs nothing and runs
+# nothing from the pull request.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Install, scan, types, lint, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Actions are pinned to a commit: a moved tag cannot change what runs.
+      # The checkout token is not left in .git/config for later steps.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Clean install from the lockfile; fails if package.json and the lockfile disagree.
+      - run: npm ci
+
+      # A committed secret fails before anything else runs.
+      - name: Secret scan
+        run: npm run check:secrets
+
+      # Every known advisory, development tools included, in the job summary and
+      # as warnings — report only: a test runner, linter or CSS build never
+      # reaches a visitor, and its advisories often have no fixed release yet.
+      # It runs before the gate so the report is there when the gate fails.
+      # See docs/DEPENDENCIES.md.
+      - name: Dependency report (all dependencies, never fails)
+        continue-on-error: true
+        run: npm run -s deps:audit
+
+      # Known high or critical vulnerabilities in what the site runs fail the build.
+      - name: Dependency audit (production, fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Types
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Site definitions (content types, forms, settings, contrast)
+        run: npm run site:check
+
+      - name: Unit and integration tests
+        run: npm run test
+
+      # The deployment preflight must refuse an unconfigured production build
+      # and explain what is missing.
+      - name: Production preflight refuses missing configuration
+        run: |
+          if APP_ENV=production npm run -s env:check:deploy > preflight.log 2>&1; then
+            echo "::error::env:check:deploy passed with no production configuration"; cat preflight.log; exit 1
+          fi
+          grep -q 'SESSION_SECRET' preflight.log && grep -q 'GOOGLE_CLIENT_ID' preflight.log
+
+      - name: Build
+        run: npm run build
+        env:
+          APP_ENV: development
+
+  # The main journeys in a real browser, desktop and phone: setup from a clean
+  # copy, signing in, editing a draft without touching the live site,
+  # publishing and restoring a version, the contact form with a failing mail
+  # service — and the accessibility checks: every page template found by
+  # itself, with edge-case content, its menus, dialogs and forms, and the
+  # admin. The accessibility report is the job summary and an artifact.
+  e2e:
+    name: Browser journeys and accessibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_ENV: preview
+      SITE_URL: http://127.0.0.1:3000
+      E2E_BASE_URL: http://127.0.0.1:3000
+      SESSION_SECRET: ci-e2e-only-session-secret-0123456789abcdef # secret-scan: allow — fake CI value
+      CONTENT_DB_URL: file:./.data/public.db
+      ADMIN_DB_URL: file:./.data/admin.db
+      ADMIN_EMAILS: e2e@example.com
+      E2E_ADMIN_EMAIL: e2e@example.com
+      E2E_ADMIN_PASSWORD: ci-e2e-password-not-a-secret # secret-scan: allow — fake CI value
+      # One sign-in per test trips the brute-force lockout, which is the
+      # limiter working. Honoured here only because the site is served at a
+      # loopback address; production, any Vercel deployment and a preview at
+      # a public address never honour it.
+      DISABLE_RATE_LIMIT: 'true'
+      TRUSTED_PROXY_COUNT: '0'
+      QA_FIXTURES: 'on'
+      # The mail service is the test itself: it listens on this port, fails
+      # the first delivery and checks the enquiry is in the inbox regardless.
+      E2E_MAIL_PORT: '4599'
+      EMAIL_API_URL: http://127.0.0.1:4599/emails
+      EMAIL_API_KEY: ci-e2e-mail-key-not-a-secret # secret-scan: allow — fake CI value
+      EMAIL_FROM: site@example.test
+      CRON_SECRET: ci-e2e-cron-secret-not-a-secret-0123456789 # secret-scan: allow — fake CI value
+      E2E_CRON_SECRET: ci-e2e-cron-secret-not-a-secret-0123456789 # secret-scan: allow — fake CI value
+      A11Y_FULL_SCAN: ${{ inputs.full_scan && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Password sign-in for the test admin
+        run: printf '%s\n' "$E2E_ADMIN_PASSWORD" | npm run -s hash:password | grep '^ADMIN_PASSWORD_HASH=' >> "$GITHUB_ENV"
+
+      # The schema and the example site, as a developer gets them (the setup
+      # command itself refuses APP_ENV=preview, so its two steps run here).
+      - name: Databases and example content
+        run: |
+          npm run bootstrap
+          npm run db:seed -- --demo
+
+      # Edge-case entries for every content type with pages: one with every
+      # field filled, one with only what is required (test database only).
+      - name: Accessibility test content
+        run: npm run qa:fixtures
+
+      - name: Build
+        run: npx next build
+
+      - name: Browser journeys
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/api/health > /dev/null && break; sleep 1; done
+          npx playwright test --trace off --workers=1
+
+      # The manual reviewer's pack: one page of each template with its outline,
+      # flags, focus order, screenshots in each toolbar state, and the checklist.
+      # A working aid for the person who checks by hand; it never fails the build.
+      - name: Manual accessibility review pack
+        if: always()
+        continue-on-error: true
+        run: npm run a11y:review
+
+      - name: Server log
+        if: failure()
+        run: tail -200 server.log || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+      # Kept whether the run passed or not: what was checked, what was found,
+      # and what is left for a person to look at.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: accessibility-report
+          path: a11y-report/
+          retention-days: 30
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: accessibility-review-pack
+          path: a11y-review/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # Dependabot's routine updates merge themselves once both jobs above have
+  # passed: minor and patch versions of development tools (the `development`
+  # group) and of GitHub's own actions (the `github-actions` group), every
+  # release at least 7 days old. Everything else waits for a person: what the
+  # site runs, major versions, security updates, third-party actions, and any
+  # Dependabot branch someone else has pushed to. The rules are
+  # .github/scripts/dependabot-automerge.ts, taken from the base branch so a
+  # pull request cannot change the rules it is judged by. Why:
+  # docs/DEPENDENCIES.md.
+  dependabot-merge:
+    name: Merge a routine Dependabot update
+    needs: [verify, e2e]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # merge the pull request
+      pull-requests: write # merge the pull request
+      actions: write # start CI on the merged branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .nvmrc
+            .github/scripts/dependabot-automerge.ts
+          sparse-checkout-cone-mode: false
+
+      # No cache: nothing restored from a cache runs where the token can write.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Is this a routine update?
+        id: decide
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON .github/scripts/dependabot-automerge.ts
+
+      # Merges only the head commit CI tested. A merge made with this job's
+      # token starts no workflow by itself, so CI is started on the merged
+      # branch: main is checked after every merge, as after a person's,
+      # including when main moved while this pull request's CI ran.
+      - name: Merge, then run CI on the merged branch
+        if: steps.decide.outputs.merge == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh pr merge "$PR" --merge --match-head-commit "$HEAD_SHA"
+          gh workflow run ci.yml --ref "$BASE_REF"

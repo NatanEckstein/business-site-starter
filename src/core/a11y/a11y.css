@@ -1,0 +1,140 @@
+/*
+ * VISITOR ADJUSTMENTS — what each accessibility preference does to the page.
+ *
+ * Every rule is keyed on an attribute the toolbar sets on <html>
+ * (`@core/a11y/preferences`), so with no preference set this file changes
+ * nothing at all: the site looks exactly as it was designed. High contrast is
+ * a set of token values and lives with the tokens (`@core/a11y/theme`); this
+ * file holds the parts that are not colours.
+ *
+ * Rules that must hold whatever a section's own classes say carry
+ * `!important`. That is deliberate and limited to declarations the visitor
+ * explicitly asked for: a visitor who stopped animations must not get one back
+ * because a component set its own transition.
+ */
+
+:root {
+  /* A plain sans-serif every platform has, with Hebrew glyphs on each of them. */
+  --a11y-readable-font: Arial, 'Arial Hebrew', 'Noto Sans Hebrew', 'Segoe UI', system-ui, sans-serif;
+}
+
+/* ── Text size ─────────────────────────────────────────────────────────────
+ * The root font size, as a share of the visitor's own default. Text, spacing
+ * and component sizes are all in rem, so they grow together and nothing is
+ * clipped; nothing is scaled with `transform` or `zoom`, which would shrink
+ * the space the page has instead of giving the text more of it. */
+html[data-a11y-text='-1'] { font-size: 90%; }
+html[data-a11y-text='1'] { font-size: 115%; }
+html[data-a11y-text='2'] { font-size: 130%; }
+html[data-a11y-text='3'] { font-size: 150%; }
+html[data-a11y-text='4'] { font-size: 175%; }
+html[data-a11y-text='5'] { font-size: 200%; }
+
+/* Bigger text in the same columns: a long word, an e-mail address or a URL
+ * breaks instead of pushing its column off the screen. */
+html[data-a11y-text] body,
+html[data-a11y-spacing] body {
+  overflow-wrap: anywhere;
+}
+
+/* ── Highlighted links ─────────────────────────────────────────────────────
+ * Underlined and framed, in the link's own colour so the frame shows on light
+ * and dark sections alike. The frame is dashed; the keyboard focus ring stays
+ * solid and thicker, so a focused link still stands out among highlighted ones. */
+html[data-a11y-links] a[href] {
+  text-decoration-line: underline !important;
+  text-decoration-thickness: max(2px, 0.08em) !important;
+  text-underline-offset: 0.2em !important;
+  outline: 2px dashed currentColor !important;
+  outline-offset: 2px !important;
+}
+html[data-a11y-links] a[href]:focus-visible {
+  outline: calc(var(--focus-width) + 1px) solid rgb(var(--focus-color)) !important;
+}
+
+/* ── Animation stopped ─────────────────────────────────────────────────────
+ * The same treatment the system preference gets in globals.css: every
+ * animation jumps to its end state at once, so content that fades in is shown
+ * rather than left invisible. Parallax backgrounds stop following the scroll. */
+html[data-a11y-motion] {
+  scroll-behavior: auto !important;
+  --motion-fast: 0ms;
+  --motion-normal: 0ms;
+  --motion-slow: 0ms;
+}
+html[data-a11y-motion] *,
+html[data-a11y-motion] *::before,
+html[data-a11y-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  animation-timeline: auto !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+  background-attachment: scroll !important;
+}
+
+/* ── Text spacing ──────────────────────────────────────────────────────────
+ * The values of WCAG 2.2 success criterion 1.4.12: line height 1.5 or more
+ * (1.8 here, more than the site's own body text), letter spacing 0.12em and
+ * word spacing 0.16em. A page that stays whole with this switched on passes
+ * that criterion, which makes the switch a test as well as a tool. */
+html[data-a11y-spacing] body,
+html[data-a11y-spacing] body * {
+  line-height: 1.8 !important;
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.16em !important;
+}
+html[data-a11y-spacing] body :is(h1, h2, h3, h4, h5, h6) {
+  line-height: 1.5 !important;
+}
+/* Arabic is joined: spacing between its letters breaks the words apart. */
+html[data-a11y-spacing]:lang(ar) body,
+html[data-a11y-spacing]:lang(ar) body * {
+  letter-spacing: normal !important;
+}
+
+/* ── Readable font ─────────────────────────────────────────────────────────
+ * Display and body fonts both come from tokens, so replacing the tokens
+ * replaces every font on the site — and nothing that draws icons. Very light
+ * weights are raised to regular. */
+html[data-a11y-font] {
+  --font-display: var(--a11y-readable-font);
+  --font-body: var(--a11y-readable-font);
+}
+html[data-a11y-font] :where(.font-thin, .font-extralight, .font-light) {
+  font-weight: 400 !important;
+}
+
+/* ── High contrast: what is not a colour token ────────────────────────────
+ * A thicker focus ring in the darkest ink, and placeholders as dark as any
+ * secondary text. */
+html[data-a11y-contrast] {
+  --focus-color: var(--c-ink);
+  --focus-width: 3px;
+}
+html[data-a11y-contrast] ::placeholder {
+  color: rgb(var(--c-ink-muted));
+  opacity: 1;
+}
+@media (prefers-contrast: more) {
+  :root {
+    --focus-color: var(--c-ink);
+    --focus-width: 3px;
+  }
+  ::placeholder {
+    color: rgb(var(--c-ink-muted));
+    opacity: 1;
+  }
+}
+
+/* ── Forced colours (Windows contrast themes) ─────────────────────────────
+ * The system replaces every colour; what has to survive is shape. Selected
+ * switches in the toolbar keep their check mark, and the floating button keeps
+ * a visible border. */
+@media (forced-colors: active) {
+  [data-a11y-trigger] {
+    border: 2px solid ButtonText;
+  }
+}
